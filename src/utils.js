@@ -1,16 +1,40 @@
 // Utility functions for formatting, dates, and validation
 
+function groupThousands(intStr) {
+  return intStr.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
 function formatMoney(amount) {
   const n = Number(amount) || 0;
-  const rub = Math.floor(Math.abs(n));
-  const kop = Math.round((Math.abs(n) - rub) * 100);
-  const sign = n < 0 ? '-' : '';
-  return `${sign}${rub} руб. ${String(kop).padStart(2, '0')} коп.`;
+  // work in kopecks to avoid "100 коп." rounding bug
+  const totalKop = Math.round(Math.abs(n) * 100);
+  const rub = Math.floor(totalKop / 100);
+  const kop = totalKop % 100;
+  const sign = n < 0 && totalKop > 0 ? '-' : '';
+  return `${sign}${groupThousands(String(rub))} руб. ${String(kop).padStart(2, '0')} коп.`;
 }
 
 function formatMoneyShort(amount) {
   const n = Number(amount) || 0;
-  return `${n.toFixed(2)} руб.`;
+  const [i, d] = Math.abs(n).toFixed(2).split('.');
+  const sign = n < 0 && Number(`${i}.${d}`) > 0 ? '-' : '';
+  return `${sign}${groupThousands(i)}.${d} руб.`;
+}
+
+// Human-readable balance status with emoji marker
+function balanceStatus(balance) {
+  const b = Math.round((Number(balance) || 0) * 100) / 100;
+  if (b > 0) return `🔴 Долг: ${formatMoney(b)}`;
+  if (b < 0) return `🟢 Переплата: ${formatMoney(-b)}`;
+  return '⚪️ Баланс нулевой';
+}
+
+// SQLite CURRENT_TIMESTAMP is UTC "YYYY-MM-DD HH:MM:SS" without zone
+function parseDbDate(str) {
+  if (!str) return null;
+  const s = String(str);
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)) return new Date(s.replace(' ', 'T') + 'Z');
+  return new Date(s);
 }
 
 function monthKey(date = new Date()) {
@@ -47,6 +71,8 @@ function parseDateInput(str) {
 // Format ISO date → DD.MM.YYYY for display
 function formatDate(date) {
   if (!date) return 'бессрочно';
+  // Sentinel end date used for the free plan.
+  if (String(date).startsWith('9999-12-31')) return 'бессрочно';
   const d = new Date(date);
   if (isNaN(d.getTime())) return String(date);
   const day = String(d.getDate()).padStart(2, '0');
@@ -110,7 +136,19 @@ function toFirstDayOfMonth(dateStr) {
   const iso = parseDateInput(dateStr) || dateStr;
   const d = new Date(iso);
   const first = new Date(d.getFullYear(), d.getMonth(), 1);
-  return first.toISOString().split('T')[0];
+  // Use local components instead of toISOString() to avoid a UTC day shift.
+  return `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}-01`;
+}
+
+// Returns YYYY-MM-DD for the given date in the specified IANA timezone.
+// Used so subscription expiry / tariff selection do not depend on server UTC.
+function dateStrInTz(date = new Date(), tz = 'Europe/Moscow') {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
 }
 
 // Get the last day of a month as ISO date string
@@ -120,6 +158,8 @@ function lastDayOfMonth(year, month) {
 }
 
 module.exports = {
+  balanceStatus,
+  parseDbDate,
   formatMoney,
   formatMoneyShort,
   monthKey,
@@ -136,5 +176,6 @@ module.exports = {
   escapeMarkdown,
   formatDate,
   toFirstDayOfMonth,
+  dateStrInTz,
   lastDayOfMonth,
 };

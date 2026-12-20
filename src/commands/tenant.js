@@ -17,6 +17,7 @@ const {
 } = require('../billing');
 const keyboards = require('../keyboards');
 const session = require('../session');
+const { canManageFlat } = require('../auth');
 
 async function tenantStart(ctx, user) {
   const flat = await queries.getFlat(user.flat_id);
@@ -89,6 +90,7 @@ async function submitReadings(ctx, user, bot) {
   }
   const flat = await queries.getFlat(flatId);
   if (!flat) return ctx.reply('Квартира не найдена.');
+  if (isLandlord && !canManageFlat(user, flat)) return ctx.reply('Квартира не найдена.');
 
   // Block submission if landlord's subscription has expired
   if (flat.admin_user_id) {
@@ -197,7 +199,7 @@ async function askForReading(ctx, user, bot) {
   msg += `${meterNames[meter]} (тариф > 0)\n`;
   msg += `Предыдущее показание: ${prev} ${units[meter]}\n\n`;
   msg += `Введите текущее показание:`;
-  await ctx.reply(msg, keyboards.removeKeyboard());
+  await ctx.reply(msg, keyboards.cancelKeyboard());
 }
 
 // Handle meter reading text input
@@ -331,7 +333,7 @@ async function finalizeReadings(ctx, user, bot) {
     const tariff = await queries.getTariffForMonth(sess.flatId, mk);
     if (!tariff) {
       session.clearSession(user.user_id);
-      return ctx.reply('Тариф не найден для текущего месяца. Обратитесь к арендодателю.', keyboards.removeKeyboard());
+      return ctx.reply('Тариф не найден для текущего месяца. Обратитесь к арендодателю.', keyboards.cancelKeyboard());
     }
     const result = calculateAccrual(readings, prevReadings, tariff, flat);
     breakdown = result.breakdown;
